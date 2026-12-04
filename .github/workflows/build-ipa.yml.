@@ -1,0 +1,60 @@
+name: Build HTML Deck IPA (Intel)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    permissions:
+      contents: read
+    steps:
+      - name: Get source
+        uses: actions/checkout@v4
+
+      - name: Show macOS and Xcode
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen version
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build iPhone application without signing
+        run: |
+          xcodebuild \
+            -project HTMLDeck.xcodeproj \
+            -scheme HTMLDeck \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/HTMLDeckDerived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Create IPA for signing on iPhone
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/HTMLDeckDerived/Build/Products/Release-iphoneos/HTMLDeck.app"
+          test -d "$app"
+          mkdir -p Payload
+          ditto "$app" Payload/HTMLDeck.app
+          ditto -c -k --sequesterRsrc --keepParent Payload HTMLDeck-unsigned.ipa
+          unzip -t HTMLDeck-unsigned.ipa
+
+      - name: Save IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTMLDeck-unsigned-IPA
+          path: HTMLDeck-unsigned.ipa
+          if-no-files-found: error
